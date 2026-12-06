@@ -62,6 +62,15 @@ let ``ToByte primitive`` () =
     testEvalCheckedOverflow <@ Checked.byte UInt64.MaxValue @>
 
 [<Fact>]
+let ``ToByte enum`` () =
+    testEval <@ Checked.byte DayOfWeek.Friday @> 5uy
+
+[<Fact>]
+let ``ToByte enum overflows`` () =
+    let day = enum<DayOfWeek> 300
+    testEvalCheckedOverflow <@ Checked.byte day @>
+
+[<Fact>]
 let ``ToSByte primitive`` () =
     testEvalCheckedOverflow <@ Checked.sbyte UInt64.MaxValue @>
 

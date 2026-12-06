@@ -66,9 +66,18 @@ let op_Subtraction = invokeBinOp "op_Subtraction" (-) (-) (-) (-) (-) (-) (-) (-
 let op_Division = invokeBinOp "op_Division" (/) (/) (/) (/) (/) (/) (/) (/) (/) (/) (Some(/)) (Some(/)) (Some(/)) (Some(/)) None
 let op_Modulus = invokeBinOp "op_Modulus" (%) (%) (%) (%) (%) (%) (%) (%) (%) (%) (Some(%)) (Some(%)) (Some(%)) (Some(%)) None
 
-let op_BitwiseOr = invokeBinOp "op_BitwiseOr" (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) None None None None None
-let op_BitwiseAnd = invokeBinOp "op_BitwiseAnd" (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) None None None None None
-let op_ExclusiveOr = invokeBinOp "op_ExclusiveOr" (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) None None None None None
+///F# applies the bitwise operators to the underlying values of enum operands, and the result has the enum type
+let invokeEnumBinOp (op:Type->Type->Type->obj->obj->obj) (aty:Type) (bty:Type) (cty:Type) : obj->obj->obj =
+    if aty.IsEnum && aty.Equals(bty) && aty.Equals(cty) then
+        let uty = Enum.GetUnderlyingType(aty)
+        let op = op uty uty uty
+        fun x y -> Enum.ToObject(aty, op (Convert.ChangeType(x, uty)) (Convert.ChangeType(y, uty)))
+    else
+        op aty bty cty
+
+let op_BitwiseOr = invokeEnumBinOp (invokeBinOp "op_BitwiseOr" (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) (|||) None None None None None)
+let op_BitwiseAnd = invokeEnumBinOp (invokeBinOp "op_BitwiseAnd" (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) (&&&) None None None None None)
+let op_ExclusiveOr = invokeEnumBinOp (invokeBinOp "op_ExclusiveOr" (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) (^^^) None None None None None)
 
 let inline (|InvokeShiftBinOpStatic|_|) (op:'a->int->'a) (aty:Type, x:obj, y:obj) =
     if aty.Equals(typeof<'a>) then Some(op (unbox<'a> x) (unbox<int> y))
@@ -155,14 +164,23 @@ let inline invokeUnaryOp
 
 let op_UnaryPlus = invokeUnaryOp "op_UnaryPlus" (~+) (~+) (~+) (~+) (~+) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+)) (Some(~+))
 let op_UnaryNegation = invokeUnaryOp "op_UnaryNegation" (~-) (~-) (~-) (~-) (~-) (Some(~-)) (Some(~-)) (Some(~-)) (Some(~-)) None None None None None
-let op_LogicalNot = invokeUnaryOp "op_LogicalNot" (~~~) (~~~) (~~~) (~~~) (~~~) None None None None (Some(~~~)) (Some(~~~)) (Some(~~~)) (Some(~~~)) (Some(~~~))
+///F# applies the bitwise operators to the underlying value of an enum operand, and the result has the enum type
+let invokeEnumUnaryOp (op:Type->Type->obj->obj) (aty:Type) (bty:Type) : obj->obj =
+    if aty.IsEnum && aty.Equals(bty) then
+        let uty = Enum.GetUnderlyingType(aty)
+        let op = op uty uty
+        fun x -> Enum.ToObject(aty, op (Convert.ChangeType(x, uty)))
+    else
+        op aty bty
+
+let op_LogicalNot = invokeEnumUnaryOp (invokeUnaryOp "op_LogicalNot" (~~~) (~~~) (~~~) (~~~) (~~~) None None None None (Some(~~~)) (Some(~~~)) (Some(~~~)) (Some(~~~)) (Some(~~~)))
 
 ///aty is the arg type, bty is the return type, x is the arg
 let invokeExplicitOpDynamic (aty:Type) (bty:Type) (x:obj) =
-    let ameth = aty.GetMethods() |> Array.find (fun m -> m.Name = "op_Explicit" && ((m.GetParameters() |> Array.map(fun p -> p.ParameterType)) = [| aty |]) && m.ReturnType = bty)
+    let ameth = aty.GetMethods() |> Array.tryFind (fun m -> m.Name = "op_Explicit" && ((m.GetParameters() |> Array.map(fun p -> p.ParameterType)) = [| aty |]) && m.ReturnType = bty)
     match ameth  with
-    | null -> raise (NotSupportedException ())
-    | m -> m.Invoke(null,[| x |])
+    | None -> raise (NotSupportedException ())
+    | Some m -> m.Invoke(null,[| x |])
 
 let inline (|InvokeExplicitOpStatic|_|) (op:'a->'b) (aty:Type, x:obj) =
     if aty.Equals(typeof<'a>) then Some(op (unbox<'a> x))
@@ -177,6 +195,13 @@ let inline invokeExplicitOp //string and decimal are optional
     op1 op2 op3 op4 op5 op6 op7 op8 op9 op10 op11 op12 op13 op14
     op15 op16 //string and char not always supported
     (aty:Type) (bty:Type) (x:obj) : obj =
+    //F# converts an enum value like a value of its underlying type
+    let aty, x =
+        if aty.IsEnum then
+            let uty = Enum.GetUnderlyingType(aty)
+            uty, Convert.ChangeType(x, uty)
+        else
+            aty, x
     let dyn() = invokeExplicitOpDynamic aty bty x
     match aty, x with //note: writing the op type as <type>->'a instead of <type>->_ gives us extra static type checking in partial applications to help prevent typos
     | InvokeExplicitOpStatic (op1:sbyte->'a) r -> box r
