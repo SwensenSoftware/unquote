@@ -119,6 +119,22 @@ type EnvVar(var:Var, value:obj, ?reraisable:bool) =
     static member mapEnvVars (xm:Map<Var,obj>) =
         xm |> Map.toSeq |> Seq.map (fun (key, value) -> EnvVar(key, value)) |> Seq.toList
 
+let isNullableType (ty:Type) =
+    ty.IsGenericType && ty.GetGenericTypeDefinition().Equals(typedefof<Nullable<_>>)
+
+///A Nullable without a value is boxed to null, and reflection cannot invoke an instance member on null.
+///Thus, give the results that the members of an empty Nullable give in compiled code.
+let evalEmptyNullableMember (mi:MethodInfo) (args:obj[]) : obj =
+    match mi.Name, args with
+    | "get_HasValue", [||] -> box false
+    | "get_Value", [||] -> box (Nullable<int>().Value) //raises the InvalidOperationException of the runtime, which is the same for every T
+    | "GetValueOrDefault", [||] -> Activator.CreateInstance(mi.ReturnType)
+    | "GetValueOrDefault", [| defaultValue |] -> defaultValue
+    | "Equals", [| other |] -> box (isNull other)
+    | "GetHashCode", [||] -> box 0
+    | "ToString", [||] -> box ""
+    | _ -> raise (NullReferenceException()) //GetType boxes the value, so it raises NullReferenceException in compiled code too
+
 let eval env expr =
     let inline failwithPatternNotSupported name (expr:Expr) =
         raise <| System.NotSupportedException(sprintf "Evaluation of quotation pattern %s not supported: expression = %A" name expr)
@@ -146,6 +162,8 @@ let eval env expr =
         | P.FieldSet(instance, fi, assignment) ->
             fi.SetValue(evalInstance env instance, eval env assignment)
             box ()
+        | P.PropertyGet(Some(instance), pi, args) when isNullableType instance.Type ->
+            evalNullableMember env instance (pi.GetGetMethod()) args
         | P.PropertyGet(instance, pi, args) ->
             pi.GetValue(evalInstance env instance, evalAll env args)
         | P.PropertySet(instance, pi, args, assignment) ->
@@ -239,6 +257,8 @@ let eval env expr =
             let tree = expr.GetType().GetProperty("Tree", BindingFlags.NonPublic ||| BindingFlags.Instance).GetValue(captured, null)
             let generic = ctor.Invoke([|tree; expr.CustomAttributes|])
             box generic
+        | P.Call(Some(instance), mi, args) when isNullableType instance.Type ->
+            evalNullableMember env instance mi args
         | P.Call(instance, mi, args) ->
             mi.Invoke(evalInstance env instance, evalAll env args)
         | P.LetRecursive(bindings, finalBody) ->
@@ -268,6 +288,10 @@ let eval env expr =
             match eval env instance with
             | null -> raise (System.NullReferenceException()) //otherwise will get misleading System.Reflection.TargetException: Non-static method requires a target.
             | result -> result
+    and evalNullableMember env instance (mi:MethodInfo) args =
+        match eval env instance with
+        | null -> evalEmptyNullableMember mi (evalAll env args)
+        | target -> mi.Invoke(target, evalAll env args)
 
     try
         eval env expr
