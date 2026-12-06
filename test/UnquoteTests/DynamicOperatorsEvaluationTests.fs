@@ -38,6 +38,16 @@ module NumericLiteralQ =
     let inline FromInt64 (n:int64) = 
         IntRef(n|>int)
 
+[<Flags>]
+type ByteFlags =
+    | Low = 1uy
+    | High = 0x80uy
+
+[<Flags>]
+type UInt64Flags =
+    | Low = 1UL
+    | High = 0x8000000000000000UL
+
 let inline testEval expr expected =
     let result = expr |> eval
     result =! expected
@@ -142,6 +152,11 @@ let ``op_BitwiseOr reflective`` () =
     ()
 
 [<Fact>]
+let ``op_BitwiseOr enum`` () =
+    testEval <@ AttributeTargets.Class ||| AttributeTargets.Method @> (AttributeTargets.Class ||| AttributeTargets.Method)
+    testEval <@ UInt64Flags.Low ||| UInt64Flags.High @> (UInt64Flags.Low ||| UInt64Flags.High)
+
+[<Fact>]
 let ``op_BitwiseAnd primitive`` () =
     testEval <@ 12 &&& 5 @> 4
 
@@ -150,12 +165,22 @@ let ``op_BitwiseAnd reflective`` () =
     ()
 
 [<Fact>]
+let ``op_BitwiseAnd enum`` () =
+    let targets = AttributeTargets.Class ||| AttributeTargets.Method
+    testEval <@ targets &&& AttributeTargets.Method @> AttributeTargets.Method
+
+[<Fact>]
 let ``op_ExclusiveOr primitive`` () =
     testEval <@ 12 ^^^ 5 @> 9
 
 [<Fact(Skip="No type handy to test")>]
 let ``op_ExclusiveOr reflective`` () =
     ()
+
+[<Fact>]
+let ``op_ExclusiveOr enum`` () =
+    let targets = AttributeTargets.Class ||| AttributeTargets.Method
+    testEval <@ targets ^^^ AttributeTargets.Method @> AttributeTargets.Class
 
 [<Fact>]
 let ``op_LeftShift primitive`` () =
@@ -294,6 +319,11 @@ let ``op_LogicalNot reflective`` () =
     ()
 
 [<Fact>]
+let ``op_LogicalNot enum`` () =
+    testEval <@ ~~~ByteFlags.Low @> (~~~ByteFlags.Low)
+    testEval <@ ~~~UInt64Flags.High @> (~~~UInt64Flags.High)
+
+[<Fact>]
 let ``ToBtye primitive`` () =
     testEval <@ byte 10 @> 10uy
 
@@ -304,6 +334,11 @@ let ``ToBtye reflective`` () =
 [<Fact>]
 let ``ToBtye parse`` () =
     testEval <@ byte "10" @> 10uy
+
+[<Fact>]
+let ``ToByte enum`` () =
+    let day = enum<DayOfWeek> 300
+    testEval <@ byte day @> 44uy
 
 [<Fact>]
 let ``ToSBtye primitive`` () =
@@ -326,6 +361,11 @@ let ``ToInt32 primitive`` () =
     testEval <@ int32 10s @> 10
 
 [<Fact>]
+let ``ToInt32 enum`` () =
+    testEval <@ int32 DayOfWeek.Friday @> 5
+    testEval <@ int32 ByteFlags.High @> 128
+
+[<Fact>]
 let ``ToInt primitive`` () =
     testEval <@ int 10s @> 10
 
@@ -334,8 +374,16 @@ let ``ToUInt64 primitive`` () =
     testEval <@ uint64 10 @> 10UL
 
 [<Fact>]
+let ``ToUInt64 enum`` () =
+    testEval <@ uint64 UInt64Flags.High @> 0x8000000000000000UL
+
+[<Fact>]
 let ``ToInt64 primitive`` () =
     testEval <@ int64 10 @> 10L
+
+[<Fact>]
+let ``ToInt64 enum`` () =
+    testEval <@ int64 UInt64Flags.High @> Int64.MinValue
 
 [<Fact>]
 let ``ToSingle primitive`` () =
