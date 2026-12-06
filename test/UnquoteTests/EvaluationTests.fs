@@ -584,6 +584,37 @@ let ``eval calling instance member on null should throw NullReferenceException i
 
     test <@ e :? NullReferenceException @>
 
+//module-level values, because a quotation cannot call a member of a captured local struct (FS3155)
+let emptyNullable = Nullable<int>()
+let nullableFive = Nullable<int>(5)
+
+[<Fact>]
+let ``eval members of an empty Nullable`` () =
+    test <@ not emptyNullable.HasValue @>
+    testEval <@ emptyNullable.HasValue @> false
+    testEval <@ emptyNullable.GetValueOrDefault() @> 0
+    testEval <@ emptyNullable.GetValueOrDefault(5) @> 5
+    testEval <@ emptyNullable.Equals(null) @> true
+    testEval <@ emptyNullable.Equals(5) @> false
+    testEval <@ emptyNullable.GetHashCode() @> 0
+    testEval <@ emptyNullable.ToString() @> ""
+
+[<Fact>]
+let ``eval Value of an empty Nullable raises InvalidOperationException`` () =
+    raises<InvalidOperationException> <@ emptyNullable.Value @>
+
+[<Fact>]
+let ``eval GetType of an empty Nullable raises NullReferenceException like compiled code`` () =
+    raises<NullReferenceException> <@ emptyNullable.GetType() @>
+
+[<Fact>]
+let ``eval members of a Nullable with a value`` () =
+    testEval <@ nullableFive.HasValue @> true
+    testEval <@ nullableFive.Value @> 5
+    testEval <@ nullableFive.GetValueOrDefault(7) @> 5
+    testEval <@ nullableFive.ToString() @> "5"
+    testEval <@ nullableFive.GetType() @> typeof<int>
+
 #if DEBUG
 #else
 [<Fact>]
